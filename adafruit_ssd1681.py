@@ -66,8 +66,14 @@ _GRAY4_START_SEQUENCE = (
 
 _STOP_SEQUENCE = b"\x10\x81\x01\x64"  # Deep Sleep
 
-# Fast updates (lag_frames > 0) for the 200x200 panel. The LUT from _fast_lut() goes between
-# these two parts.
+# Fast updates (lag_frames > 0) for the 200x200 panel.
+_FAST_FULL_WINDOW = (
+    b"\x44\x00\x02\x00\x18"  # full column window
+    b"\x45\x00\x04\x00\x00\xc7\x00"  # full row window
+)
+_FAST_STOP_SEQUENCE = b"\x10\x80\x01\x01\x64"  # Deep Sleep, two-byte length
+
+# The LUT from _fast_lut() goes between these two parts.
 _FAST_START_SEQUENCE = (
     b"\x12\x80\x00\x14"  # soft reset and wait 20ms
     b"\x18\x00\x01\x80"  # temp control
@@ -90,16 +96,13 @@ _FAST_CLEAN_SEQUENCE = (
     b"\x3c\x00\x01\x05"  # border waveform control
     b"\x18\x00\x01\x80"  # temp control
     b"\x11\x00\x01\x03"  # Ram data entry mode
-    b"\x44\x00\x02\x00\x18"  # full column window
-    b"\x45\x00\x04\x00\x00\xc7\x00"  # full row window
-    b"\x01\x00\x03\xc7\x00\x00"  # driver output control, 200 gates
+    + _FAST_FULL_WINDOW
+    + b"\x01\x00\x03\xc7\x00\x00"  # driver output control, 200 gates
     b"\x22\x00\x01\xf7\x20\x00\x00"  # full refresh with the stored waveform
 )
 
 # Full RAM window, then a refresh with the loaded LUT.
-_FAST_REFRESH_SEQUENCE = (
-    b"\x44\x00\x02\x00\x18"  # full column window
-    b"\x45\x00\x04\x00\x00\xc7\x00"  # full row window
+_FAST_REFRESH_SEQUENCE = _FAST_FULL_WINDOW + (
     b"\x22\x00\x01\x0c"  # display with the loaded LUT
     b"\x20\x00\x00"  # master activation
 )
@@ -113,11 +116,8 @@ def _fast_lut() -> bytearray:
     lut[12] = 0x80  # LUT1, black to white: VSL
     lut[24] = 0x40  # LUT2, white to black: VSH1
     lut[60] = 1  # group 0, phase A: 1 frame
-    lut[144] = 0x77  # frame rate, groups 0 and 1
+    lut[144] = 0x77  # frame rate for groups 0 and 1, only group 0 runs
     return lut
-
-
-_FAST_STOP_SEQUENCE = b"\x10\x80\x01\x01\x64"  # Deep Sleep, two-byte length
 
 
 # 4-gray (grayscale) waveform LUT for the 1.54" 200x200 GDEY0154D67 / SSD1681 (#4196).
@@ -179,11 +179,19 @@ class SSD1681(EPaperDisplay):
         if lag_frames:
             if custom_lut:
                 raise ValueError("custom_lut can't be used with lag_frames")
+            if kwargs["width"] != 200 or kwargs["height"] != 200:
+                raise ValueError("lag_frames needs width and height of 200")
+            try:
+                bus.reset()
+                stop_sequence = _FAST_STOP_SEQUENCE
+            except RuntimeError:
+                # No reset pin, so the panel can't wake from deep sleep. The core rejects this.
+                stop_sequence = b""
             kwargs.setdefault("seconds_per_frame", 0)
             super().__init__(
                 bus,
                 _FAST_START_SEQUENCE + b"\x32\x00\x99" + _fast_lut() + _FAST_START_SEQUENCE_END,
-                _FAST_STOP_SEQUENCE,
+                stop_sequence,
                 **kwargs,
                 ram_width=200,
                 ram_height=296,

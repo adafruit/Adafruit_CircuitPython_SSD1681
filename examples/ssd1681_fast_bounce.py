@@ -19,8 +19,6 @@ from fourwire import FourWire
 
 import adafruit_ssd1681
 
-displayio.release_displays()
-
 spi = board.SPI()
 display_bus = FourWire(
     spi, command=board.D10, chip_select=board.D9, reset=board.D11, baudrate=20_000_000
