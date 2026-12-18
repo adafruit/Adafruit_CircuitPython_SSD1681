@@ -11,17 +11,23 @@ Wiring — Feather + EYESPI Breakout:
   TCS -> D9   DC -> D10   RST -> D11   BUSY -> D12   SCK/MOSI/3V3/GND as usual
 """
 
+import sys
 import time
 
 import board
 import displayio
+import supervisor
 import terminalio
 from adafruit_display_text import label
 from fourwire import FourWire
 
 import adafruit_ssd1681
 
-displayio.release_displays()
+# Release any display and its resources kept from an earlier run.
+if sys.implementation.version[0] < 11:
+    displayio.release_displays()
+elif supervisor.runtime.display:
+    supervisor.runtime.display.deinit()
 
 spi = board.SPI()
 display_bus = FourWire(
